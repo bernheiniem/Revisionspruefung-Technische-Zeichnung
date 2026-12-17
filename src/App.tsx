@@ -10,6 +10,7 @@ import {
 import {
   AgentConfig,
   ClassificationFinding,
+  CustomModelConfig,
   DomainEvent,
   InspectionReport,
   ReviewStatus,
@@ -18,6 +19,7 @@ import {
 import {
   buildSeedEvents,
   createEventId,
+  deleteCustomModelApiKey,
   loadEventLogFromStorage,
   replayEvents,
   saveEventLogToStorage,
@@ -127,6 +129,37 @@ export default function App() {
     if (activeReportId === reportId) {
       setActiveReportId(null);
     }
+  };
+
+  const handleSaveCustomModel = (model: CustomModelConfig, _apiKey: string, isNew: boolean) => {
+    if (isNew) {
+      appendEvent({
+        eventId: createEventId(),
+        timestamp: new Date().toISOString(),
+        type: 'MODEL_CREATED',
+        actor: 'Benutzer',
+        payload: model,
+      });
+    } else {
+      appendEvent({
+        eventId: createEventId(),
+        timestamp: new Date().toISOString(),
+        type: 'MODEL_UPDATED',
+        actor: 'Benutzer',
+        payload: { id: model.id, patch: model },
+      });
+    }
+  };
+
+  const handleDeleteCustomModel = (id: string) => {
+    deleteCustomModelApiKey(id);
+    appendEvent({
+      eventId: createEventId(),
+      timestamp: new Date().toISOString(),
+      type: 'MODEL_DELETED',
+      actor: 'Benutzer',
+      payload: { id },
+    });
   };
 
   const handleSaveAgent = (agent: AgentConfig, isNew: boolean) => {
@@ -387,6 +420,7 @@ export default function App() {
           {activeTab === 'workspace' && (
             <InspectionWorkspace
               activeReport={activeReport}
+              customModels={state.customModels}
               agents={state.agents}
               skills={state.skills}
               onCreateComparison={handleCreateComparison}
@@ -419,8 +453,11 @@ export default function App() {
 
           {activeTab === 'agents' && (
             <AgentsSkillsView
+              customModels={state.customModels}
               agents={state.agents}
               skills={state.skills}
+              onSaveCustomModel={handleSaveCustomModel}
+              onDeleteCustomModel={handleDeleteCustomModel}
               onSaveAgent={handleSaveAgent}
               onDeleteAgent={handleDeleteAgent}
               onSaveSkill={handleSaveSkill}

@@ -21,6 +21,7 @@ import {
 import {
   AgentConfig,
   ClassificationFinding,
+  CustomModelConfig,
   DomainEvent,
   InspectionReport,
   ReviewStatus,
@@ -33,7 +34,7 @@ import {
   runLocalDrawingDiff,
 } from '../lib/drawingEngine';
 import { createSampleDxfPair } from '../lib/sampleDrawings';
-import { createEntityId } from '../lib/eventStore';
+import { createEntityId, getCustomModelApiKey } from '../lib/eventStore';
 import {
   exportLocalDiffJson,
   exportLocalDiffPng,
@@ -45,6 +46,7 @@ import { ManualFindingModal } from './ManualFindingModal';
 
 interface InspectionWorkspaceProps {
   activeReport: InspectionReport | null;
+  customModels: CustomModelConfig[];
   agents: AgentConfig[];
   skills: SkillDefinition[];
   onCreateComparison: (payload: {
@@ -82,6 +84,7 @@ interface InspectionWorkspaceProps {
 
 export const InspectionWorkspace: React.FC<InspectionWorkspaceProps> = ({
   activeReport,
+  customModels,
   agents,
   skills,
   onCreateComparison,
@@ -110,6 +113,9 @@ export const InspectionWorkspace: React.FC<InspectionWorkspaceProps> = ({
 
   // Step 3: AI Agent + Skills
   const [selectedAgentId, setSelectedAgentId] = useState<string>(agents[0]?.id ?? '');
+  const [selectedModelRef, setSelectedModelRef] = useState<string>(
+    agents[0]?.model ?? 'gemini-4-hydrogen'
+  );
   const [customSystemPrompt, setCustomSystemPrompt] = useState<string>(agents[0]?.systemPrompt ?? '');
   const [assignedSkillIds, setAssignedSkillIds] = useState<string[]>(() =>
     skills.filter((s) => s.active).map((s) => s.id)
@@ -139,6 +145,7 @@ export const InspectionWorkspace: React.FC<InspectionWorkspaceProps> = ({
   useEffect(() => {
     if (selectedAgent) {
       setSelectedAgentId(selectedAgent.id);
+      setSelectedModelRef(selectedAgent.model);
       setCustomSystemPrompt(selectedAgent.systemPrompt);
     }
   }, [selectedAgent?.id]);
@@ -230,6 +237,28 @@ export const InspectionWorkspace: React.FC<InspectionWorkspaceProps> = ({
         activeReport.localDiff.regions
       );
 
+      let customModelPayload:
+        | { provider: string; baseUrl: string; modelName: string; apiKey: string }
+        | undefined;
+      let modelDisplayName = selectedModelRef;
+
+      if (selectedModelRef.startsWith('custom:')) {
+        const cid = selectedModelRef.slice('custom:'.length);
+        const foundModel = customModels.find((m) => m.id === cid);
+        if (!foundModel) {
+          throw new Error(
+            'Das ausgewählte benutzerdefinierte KI-Modell wurde nicht gefunden. Bitte wählen Sie ein anderes Modell.'
+          );
+        }
+        customModelPayload = {
+          provider: foundModel.provider,
+          baseUrl: foundModel.baseUrl,
+          modelName: foundModel.modelName,
+          apiKey: getCustomModelApiKey(foundModel.id),
+        };
+        modelDisplayName = `${foundModel.name} (${foundModel.modelName})`;
+      }
+
       const response = await fetch('/api/inspect-drawing', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -240,7 +269,8 @@ export const InspectionWorkspace: React.FC<InspectionWorkspaceProps> = ({
           drawingABase64: activeReport.drawingA.previewDataUrl,
           drawingBBase64: activeReport.drawingB.previewDataUrl,
           diffOverlayBase64: annotatedDiffBase64,
-          model: selectedAgent.model,
+          model: selectedModelRef,
+          customModel: customModelPayload,
           systemPrompt: customSystemPrompt.trim() || selectedAgent.systemPrompt,
           skills: chosenSkills.map((s) => ({
             id: s.id,
@@ -305,7 +335,7 @@ export const InspectionWorkspace: React.FC<InspectionWorkspaceProps> = ({
         agentSnapshot: {
           id: selectedAgent.id,
           name: selectedAgent.name,
-          model: selectedAgent.model,
+          model: modelDisplayName,
           systemPrompt: customSystemPrompt.trim() || selectedAgent.systemPrompt,
         },
         skillsSnapshot: chosenSkills.map((s) => ({
@@ -869,27 +899,55 @@ export const InspectionWorkspace: React.FC<InspectionWorkspaceProps> = ({
                   </button>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Prüfagent auswählen
-                  </label>
-                  <select
-                    value={selectedAgent?.id ?? ''}
-                    onChange={(e) => {
-                      const next = agents.find((a) => a.id === e.target.value);
-                      if (next) {
-                        setSelectedAgentId(next.id);
-                        setCustomSystemPrompt(next.systemPrompt);
-                      }
-                    }}
-                    className="w-full px-3 py-2 text-xs border border-slate-200 rounded-md bg-white"
-                  >
-                    {agents.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name} ({a.model})
-                      </option>
-                    ))}
-                  </select>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Prüfagent auswählen
+                    </label>
+                    <select
+                      value={selectedAgent?.id ?? ''}
+                      onChange={(e) => {
+                        const next = agents.find((a) => a.id === e.target.value);
+                        if (next) {
+                          setSelectedAgentId(next.id);
+                          setSelectedModelRef(next.model);
+                          setCustomSystemPrompt(next.systemPrompt);
+                        }
+                      }}
+                      className="w-full px-3 py-2 text-xs border border-slate-200 rounded-md bg-white"
+                    >
+                      {agents.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      KI-Modell / Endpunkt
+                    </label>
+                    <select
+                      value={selectedModelRef}
+                      onChange={(e) => setSelectedModelRef(e.target.value)}
+                      className="w-full px-3 py-2 text-xs border border-slate-200 rounded-md bg-white"
+                    >
+                      <optgroup label="Integrierte Gemini-Modelle">
+                        <option value="gemini-4-hydrogen">Gemini 4 Flash / Hydrogen</option>
+                        <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite</option>
+                      </optgroup>
+                      {customModels.length > 0 && (
+                        <optgroup label="Eigene KI-Modelle">
+                          {customModels.map((m) => (
+                            <option key={m.id} value={`custom:${m.id}`}>
+                              {m.name} ({m.modelName})
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                    </select>
+                  </div>
                 </div>
 
                 <div>

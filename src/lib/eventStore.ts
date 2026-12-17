@@ -1,12 +1,14 @@
 import {
   AgentConfig,
   AppProjectionState,
+  CustomModelConfig,
   DomainEvent,
   InspectionReport,
   SkillDefinition,
 } from '../types/domain';
 
 const STORAGE_KEY = 'plandiff_jsonl_event_log_v1';
+const MODEL_KEYS_STORAGE_KEY = 'plandiff_custom_model_keys_v1';
 
 export function createEventId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -138,12 +140,32 @@ export function buildSeedEvents(): DomainEvent[] {
 }
 
 export function replayEvents(events: DomainEvent[]): AppProjectionState {
+  const modelsMap = new Map<string, CustomModelConfig>();
   const agentsMap = new Map<string, AgentConfig>();
   const skillsMap = new Map<string, SkillDefinition>();
   const reportsMap = new Map<string, InspectionReport>();
 
   for (const evt of events) {
     switch (evt.type) {
+      case 'MODEL_CREATED': {
+        modelsMap.set(evt.payload.id, { ...evt.payload });
+        break;
+      }
+      case 'MODEL_UPDATED': {
+        const existing = modelsMap.get(evt.payload.id);
+        if (existing) {
+          modelsMap.set(evt.payload.id, {
+            ...existing,
+            ...evt.payload.patch,
+            updatedAt: evt.timestamp,
+          });
+        }
+        break;
+      }
+      case 'MODEL_DELETED': {
+        modelsMap.delete(evt.payload.id);
+        break;
+      }
       case 'AGENT_CREATED': {
         agentsMap.set(evt.payload.id, { ...evt.payload });
         break;
@@ -290,6 +312,7 @@ export function replayEvents(events: DomainEvent[]): AppProjectionState {
   }
 
   return {
+    customModels: Array.from(modelsMap.values()),
     agents: Array.from(agentsMap.values()),
     skills: Array.from(skillsMap.values()),
     reports: Array.from(reportsMap.values()).sort(
@@ -356,3 +379,43 @@ export function saveEventLogToStorage(events: DomainEvent[]): void {
     console.warn('Fehler beim Speichern des JSONL Event-Logs in localStorage:', err);
   }
 }
+
+function readModelKeyMap(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(MODEL_KEYS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function getCustomModelApiKey(modelId: string): string {
+  return readModelKeyMap()[modelId] ?? '';
+}
+
+export function setCustomModelApiKey(modelId: string, apiKey: string): void {
+  try {
+    const map = readModelKeyMap();
+    if (apiKey.trim()) {
+      map[modelId] = apiKey.trim();
+    } else {
+      delete map[modelId];
+    }
+    localStorage.setItem(MODEL_KEYS_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function deleteCustomModelApiKey(modelId: string): void {
+  try {
+    const map = readModelKeyMap();
+    delete map[modelId];
+    localStorage.setItem(MODEL_KEYS_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage errors
+  }
+}
+

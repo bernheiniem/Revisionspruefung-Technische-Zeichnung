@@ -49,11 +49,23 @@ export interface LocalDiffSummary {
   };
 }
 
+export type CustomModelProvider = 'openai-compatible' | 'ollama';
+
+export interface CustomModelConfig {
+  id: string;
+  name: string;
+  provider: CustomModelProvider;
+  baseUrl: string;
+  modelName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface AgentConfig {
   id: string;
   name: string;
   role: string;
-  model: 'gemini-4-hydrogen' | 'gemini-3.5-flash-lite';
+  model: string; // 'gemini-4-hydrogen' | 'gemini-3.5-flash-lite' | 'custom:<id>'
   systemPrompt: string;
   focusAreas: string[];
   createdAt: string;
@@ -141,6 +153,9 @@ export interface InspectionReport {
 // --- Event Sourcing Types (JSONL) ---
 
 export type DomainEventType =
+  | 'MODEL_CREATED'
+  | 'MODEL_UPDATED'
+  | 'MODEL_DELETED'
   | 'AGENT_CREATED'
   | 'AGENT_UPDATED'
   | 'AGENT_DELETED'
@@ -164,6 +179,9 @@ export interface BaseEvent<T extends DomainEventType, P> {
 }
 
 export type DomainEvent =
+  | BaseEvent<'MODEL_CREATED', CustomModelConfig>
+  | BaseEvent<'MODEL_UPDATED', { id: string; patch: Partial<CustomModelConfig> }>
+  | BaseEvent<'MODEL_DELETED', { id: string }>
   | BaseEvent<'AGENT_CREATED', AgentConfig>
   | BaseEvent<'AGENT_UPDATED', { id: string; patch: Partial<AgentConfig> }>
   | BaseEvent<'AGENT_DELETED', { id: string }>
@@ -217,6 +235,7 @@ export type DomainEvent =
   | BaseEvent<'REPORT_DELETED', { reportId: string }>;
 
 export interface AppProjectionState {
+  customModels: CustomModelConfig[];
   agents: AgentConfig[];
   skills: SkillDefinition[];
   reports: InspectionReport[];
