@@ -1,0 +1,6 @@
+{
+  "name": "PlanDiff Studio",
+  "description": "Lokale 2D-CAD- und Zeichnungsprüfung (DXF, PDF, Bild) mit KI-gestützter Abweichungsbewertung, Skill-Zuweisung und JSONL Event Sourcing.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
